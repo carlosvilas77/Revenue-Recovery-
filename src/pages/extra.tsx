@@ -1,0 +1,361 @@
+﻿import { useEffect, useState, type FormEvent } from "react";
+import { Link, useParams } from "react-router-dom";
+import { ArrowLeft, Plus } from "lucide-react";
+import { useData } from "../components/context";
+import { Badge, Empty, Modal, PageHead } from "../components/ui";
+import { LeadForm, ProposalForm, TaskForm } from "../components/forms";
+import { api } from "../services/api";
+import { date, money, priorities, sources, stages, uid } from "../utils";
+import type { Activity, Rules } from "../types";
+export function LeadDetail() {
+  const { id = "" } = useParams();
+  const { data, refresh, notify } = useData();
+  const lead = data.leads.find((l) => l.id === id);
+  const [activities, setActivities] = useState<Activity[]>([]);
+  const [mode, setMode] = useState("");
+  const [text, setText] = useState("");
+  const [error, setError] = useState("");
+  useEffect(() => {
+    api
+      .activities(id)
+      .then(setActivities)
+      .catch((e) =>
+        setError(
+          e instanceof Error ? e.message : "Erro ao carregar atividades",
+        ),
+      );
+  }, [id]);
+  async function add(e: FormEvent) {
+    e.preventDefault();
+    try {
+      const a = {
+        id: uid(),
+        leadId: id,
+        type: mode,
+        text,
+        date: new Date().toISOString(),
+      };
+      await api.activity(a);
+      setActivities(await api.activities(id));
+      await refresh();
+      setText("");
+      setMode("");
+      notify("Atividade registrada.");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Erro ao salvar");
+    }
+  }
+  if (!lead) return <Empty text="Lead não encontrado." />;
+  return (
+    <>
+      <Link className="back" to="/leads">
+        <ArrowLeft size={16} /> Voltar para leads
+      </Link>
+      <PageHead
+        eyebrow="DETALHES DO LEAD"
+        title={lead.name}
+        description={`${lead.company || "Empresa não informada"} · ${sources[lead.source]}`}
+        action={
+          <button className="btn" onClick={() => setMode("edit")}>
+            Editar informações
+          </button>
+        }
+      />
+      <div className="detail-grid">
+        <section className="panel">
+          <div className="panel-head">
+            <div>
+              <h2>Informações do contato</h2>
+              <p>Dados e contexto comercial</p>
+            </div>
+            <Badge tone={lead.priority}>{priorities[lead.priority]}</Badge>
+          </div>
+          <div className="details">
+            <span>Estágio</span>
+            <b>{stages[lead.stage]}</b>
+            <span>Valor estimado</span>
+            <b>{money(lead.value)}</b>
+            <span>Responsável</span>
+            <b>{lead.owner || "—"}</b>
+            <span>Telefone</span>
+            <b>{lead.phone || "—"}</b>
+            <span>E-mail</span>
+            <b>{lead.email || "—"}</b>
+            <span>Interesse</span>
+            <b>{lead.interest || "—"}</b>
+            <span>Descrição</span>
+            <b>{lead.description || "—"}</b>
+          </div>
+          <div className="detail-actions">
+            <button className="btn" onClick={() => setMode("task")}>
+              <Plus size={15} /> Tarefa
+            </button>
+            <button className="btn" onClick={() => setMode("proposal")}>
+              <Plus size={15} /> Proposta
+            </button>
+          </div>
+        </section>
+        <div>
+          <section className="panel">
+            <div className="panel-head">
+              <div>
+                <h2>Atividades</h2>
+                <p>Histórico de interações com o lead</p>
+              </div>
+            </div>
+            <div className="action-chips">
+              {["Anotação", "Ligação", "Reunião", "Interação"].map((x) => (
+                <button className="btn" key={x} onClick={() => setMode(x)}>
+                  {x}
+                </button>
+              ))}
+            </div>
+            {error && <p className="error">{error}</p>}
+            {activities.length ? (
+              [...activities]
+                .sort((a, b) => b.date.localeCompare(a.date))
+                .map((a) => (
+                  <div className="timeline" key={a.id}>
+                    <span className="timeline-dot" />
+                    <div>
+                      <b>{a.type}</b>
+                      <small>{date(a.date)}</small>
+                      <p>{a.text}</p>
+                    </div>
+                  </div>
+                ))
+            ) : (
+              <Empty text="Nenhuma atividade registrada." />
+            )}
+          </section>
+          <section className="panel space-top">
+            <div className="panel-head">
+              <div>
+                <h2>Propostas e tarefas</h2>
+                <p>Itens relacionados a este lead</p>
+              </div>
+            </div>
+            {data.proposals
+              .filter((p) => p.leadId === id)
+              .map((p) => (
+                <div className="list-row" key={p.id}>
+                  <span className="grow">Proposta {p.number}</span>
+                  <b>{money(p.value)}</b>
+                </div>
+              ))}
+            {data.tasks
+              .filter((t) => t.leadId === id)
+              .map((t) => (
+                <div className="list-row" key={t.id}>
+                  <span className="grow">{t.title}</span>
+                  <small>{t.completed ? "Concluída" : date(t.dueDate)}</small>
+                </div>
+              ))}
+            {!data.tasks.some((t) => t.leadId === id) &&
+              !data.proposals.some((p) => p.leadId === id) && (
+                <Empty text="Nenhuma tarefa ou proposta relacionada." />
+              )}
+          </section>
+        </div>
+      </div>
+      {mode === "edit" && <LeadForm lead={lead} onClose={() => setMode("")} />}
+      {mode === "task" && <TaskForm leadId={id} onClose={() => setMode("")} />}
+      {mode === "proposal" && (
+        <ProposalForm leadId={id} onClose={() => setMode("")} />
+      )}
+      {["Anotação", "Ligação", "Reunião", "Interação"].includes(mode) && (
+        <Modal
+          title={`Registrar ${mode.toLowerCase()}`}
+          onClose={() => setMode("")}
+        >
+          <form onSubmit={add}>
+            <label>
+              Detalhes
+              <textarea
+                required
+                value={text}
+                onChange={(e) => setText(e.target.value)}
+              />
+            </label>
+            <div className="form-actions">
+              <button className="btn primary">Registrar</button>
+            </div>
+          </form>
+        </Modal>
+      )}
+    </>
+  );
+}
+const integrations = [
+  ["WhatsApp Business", "Receba e acompanhe conversas comerciais."],
+  ["HubSpot", "Centralize seus contatos e oportunidades."],
+  ["Pipedrive", "Conecte seu pipeline de vendas."],
+  ["RD Station", "Traga leads das suas campanhas."],
+  ["Importação CSV", "Importe contatos a partir de uma planilha."],
+  ["API externa", "Conecte suas aplicações ao Revenue Recovery."],
+  ["Webhooks", "Receba eventos da sua operação."],
+];
+export function Integrations() {
+  return (
+    <>
+      <PageHead
+        eyebrow="CONECTIVIDADE"
+        title="Integrações"
+        description="Conecte suas ferramentas e centralize sua operação comercial."
+      />
+      <div className="integration-grid">
+        {integrations.map(([name, desc], i) => (
+          <section className="panel integration" key={name}>
+            <div className={`integration-icon color-${i % 4}`}>
+              {name.slice(0, 2).toUpperCase()}
+            </div>
+            <h2>{name}</h2>
+            <p>{desc}</p>
+            {name === "Importação CSV" ? (
+              <Link className="text-link" to="/leads">
+                Importar na página de leads →
+              </Link>
+            ) : (
+              <Badge>Disponível futuramente</Badge>
+            )}
+          </section>
+        ))}
+      </div>
+    </>
+  );
+}
+export function Settings() {
+  const { data, refresh, notify } = useData();
+  const [tab, setTab] = useState("Regras de recuperação");
+  const [rules, setRules] = useState<Rules>(data.rules);
+  const [error, setError] = useState("");
+  async function save(e: FormEvent) {
+    e.preventDefault();
+    try {
+      await api.rules(rules);
+      await refresh();
+      notify("Regras salvas.");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Erro ao salvar");
+    }
+  }
+  return (
+    <>
+      <PageHead
+        eyebrow="ADMINISTRAÇÃO"
+        title="Configurações"
+        description="Gerencie as preferências da sua operação."
+      />
+      <div className="settings-layout">
+        <div className="settings-nav">
+          {[
+            "Perfil da empresa",
+            "Usuários",
+            "Preferências",
+            "Regras de recuperação",
+            "Notificações",
+          ].map((x) => (
+            <button
+              className={tab === x ? "active" : ""}
+              onClick={() => setTab(x)}
+              key={x}
+            >
+              {x}
+            </button>
+          ))}
+        </div>
+        <section className="panel settings-panel">
+          <div className="panel-head">
+            <div>
+              <h2>{tab}</h2>
+              <p>
+                {tab === "Regras de recuperação"
+                  ? "Defina quando uma oportunidade precisa de atenção."
+                  : "Configuração disponível futuramente."}
+              </p>
+            </div>
+          </div>
+          {tab === "Regras de recuperação" ? (
+            <form onSubmit={save} className="rules">
+              <label>
+                Proposta sem resposta após{" "}
+                <span>
+                  <input
+                    type="number"
+                    min="1"
+                    required
+                    value={rules.proposalDays}
+                    onChange={(e) =>
+                      setRules({
+                        ...rules,
+                        proposalDays: Number(e.target.value),
+                      })
+                    }
+                  />{" "}
+                  dias
+                </span>
+              </label>
+              <label>
+                Lead novo sem atendimento após{" "}
+                <span>
+                  <input
+                    type="number"
+                    min="1"
+                    required
+                    value={rules.newLeadHours}
+                    onChange={(e) =>
+                      setRules({
+                        ...rules,
+                        newLeadHours: Number(e.target.value),
+                      })
+                    }
+                  />{" "}
+                  horas
+                </span>
+              </label>
+              <label>
+                Negociação sem atividade após{" "}
+                <span>
+                  <input
+                    type="number"
+                    min="1"
+                    required
+                    value={rules.inactiveDays}
+                    onChange={(e) =>
+                      setRules({
+                        ...rules,
+                        inactiveDays: Number(e.target.value),
+                      })
+                    }
+                  />{" "}
+                  dias
+                </span>
+              </label>
+              <label>
+                Prioridade alta a partir de{" "}
+                <span>
+                  R${" "}
+                  <input
+                    type="number"
+                    min="0"
+                    required
+                    value={rules.highValue}
+                    onChange={(e) =>
+                      setRules({ ...rules, highValue: Number(e.target.value) })
+                    }
+                  />
+                </span>
+              </label>
+              {error && <p className="error">{error}</p>}
+              <div className="form-actions">
+                <button className="btn primary">Salvar regras</button>
+              </div>
+            </form>
+          ) : (
+            <Empty text="Esta seção será habilitada quando o backend estiver disponível." />
+          )}
+        </section>
+      </div>
+    </>
+  );
+}
