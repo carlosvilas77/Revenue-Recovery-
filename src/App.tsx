@@ -27,6 +27,7 @@ import {
   X,
 } from "lucide-react";
 import { DataContext } from "./components/context";
+import { CreateOrganization } from "./components/CreateOrganization";
 import {
   Dashboard,
   Leads,
@@ -36,8 +37,8 @@ import {
   Analytics,
 } from "./pages/main";
 import { Integrations, LeadDetail, Settings } from "./pages/extra";
-import { api, isMock } from "./services/api";
-import type { Store } from "./types";
+import { api, ApiError, isMock } from "./services/api";
+import type { Store, User } from "./types";
 const nav = [
   ["/", "Visão geral", LayoutDashboard],
   ["/leads", "Leads", Users],
@@ -48,16 +49,17 @@ const nav = [
   ["/integrations", "Integrações", PlugZap],
   ["/settings", "Configurações", SettingsIcon],
 ] as const;
-function Login({ onLogin }: { onLogin: () => void }) {
+function Login({ onLogin, notice }: { onLogin: (user: User) => void; notice: string }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
+  const [showAccessInfo, setShowAccessInfo] = useState(false);
   async function submit(e: FormEvent) {
     e.preventDefault();
     try {
-      await api.login(email, password);
-      sessionStorage.setItem("rr-auth", "true");
-      onLogin();
+      const user = await api.login(email, password);
+      if (isMock) sessionStorage.setItem("rr-auth", "true");
+      onLogin(user);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Falha ao entrar");
     }
@@ -98,15 +100,25 @@ function Login({ onLogin }: { onLogin: () => void }) {
             onChange={(e) => setPassword(e.target.value)}
           />
         </label>
-        {error && <p className="error">{error}</p>}
+        {(error || notice) && <p className="error" role="alert">{error || notice}</p>}
         <button className="btn primary">Entrar</button>
+        <button type="button" className="access-link" onClick={() => setShowAccessInfo(!showAccessInfo)} aria-expanded={showAccessInfo}>
+          Criar conta ou aceitar convite
+        </button>
+        {showAccessInfo && <div className="access-info" role="status">
+          <strong>Acesso à sua organização</strong>
+          <p>Após entrar com sua conta, você poderá criar sua primeira organização caso necessário. Convites ainda não estão disponíveis.</p>
+        </div>}
       </form>
     </div>
   );
 }
-function Shell({ logout }: { logout: () => void }) {
+function Shell({ logout, user }: { logout: () => void; user: User }) {
   const [data, setData] = useState<Store | null>(null);
   const [error, setError] = useState("");
+  const [errorStatus, setErrorStatus] = useState<number | null>(null);
+  const [showCreateOrganization, setShowCreateOrganization] = useState(false);
+  const [createdOrganizationName, setCreatedOrganizationName] = useState("");
   const [toast, setToast] = useState("");
   const [menu, setMenu] = useState(false);
   const [query, setQuery] = useState("");
@@ -115,12 +127,15 @@ function Shell({ logout }: { logout: () => void }) {
     try {
       setData(await api.load());
       setError("");
+      setErrorStatus(null);
     } catch (e) {
+      setErrorStatus(e instanceof ApiError ? e.status : null);
       setError(e instanceof Error ? e.message : "Erro ao carregar dados");
+      throw e;
     }
   }
   useEffect(() => {
-    void refresh();
+    void refresh().catch(() => {});
   }, []);
   function notify(message: string) {
     setToast(message);
@@ -139,12 +154,11 @@ function Shell({ logout }: { logout: () => void }) {
           </span>
         </Link>
         <div className="workspace">
-          <div className="workspace-icon">R</div>
+          <div className="workspace-icon">{isMock ? "D" : "O"}</div>
           <span>
-            <b>Minha empresa</b>
-            <small>Workspace</small>
+            <b>{isMock ? "Organização de demonstração" : "Organização"}</b>
+            <small>{isMock ? "Dados de demonstração" : "Identificação pendente"}</small>
           </span>
-          <ChevronDown size={15} />
         </div>
         <div className="nav-caption">PRINCIPAL</div>
         <nav>
@@ -193,8 +207,7 @@ function Shell({ logout }: { logout: () => void }) {
             className="top-search"
             onSubmit={(e) => {
               e.preventDefault();
-              navigate("/leads");
-              if (query) notify(`Busque por “${query}” na página de leads.`);
+              navigate(`/leads?q=${encodeURIComponent(query.trim())}`);
             }}
           >
             <Search size={17} />
@@ -222,22 +235,24 @@ function Shell({ logout }: { logout: () => void }) {
             <Bell size={19} />
           </button>
           <div className="profile">
-            <span className="profile-avatar">AC</span>
+            <span className="profile-avatar">{isMock ? "D" : "U"}</span>
             <span>
-              <b>Minha conta</b>
-              <small>Perfil</small>
+              <b>{user.name}</b>
+              <small>{user.email}</small>
             </span>
             <ChevronDown size={14} />
           </div>
         </header>
         <div className="content">
+          {createdOrganizationName && <div className="organization-created" role="status">Organização <strong>{createdOrganizationName}</strong> criada. Sua conta foi vinculada como proprietária.</div>}
           {error ? (
             <div className="panel error-panel">
               <h2>Não foi possível carregar os dados</h2>
-              <p>{error}</p>
-              <button className="btn" onClick={() => void refresh()}>
-                Tentar novamente
-              </button>
+              <p role="alert">{error}</p>
+              <div className="organization-error-actions"><button className="btn" onClick={() => void refresh().catch(() => {})}>Tentar novamente</button>
+              {errorStatus === 403 && !showCreateOrganization && !createdOrganizationName && <button className="btn primary" onClick={() => setShowCreateOrganization(true)}>Criar primeira organização</button>}</div>
+              {errorStatus === 403 && !createdOrganizationName && <p>Se você ainda não possui uma organização, pode criá-la. O acesso também pode estar bloqueado por outras razões.</p>}
+              {showCreateOrganization && <CreateOrganization onCancel={() => setShowCreateOrganization(false)} onRetry={() => { setShowCreateOrganization(false); void refresh().catch(() => {}); }} onCreated={async (organization) => { setCreatedOrganizationName(organization.name); setShowCreateOrganization(false); try { await refresh(); navigate("/"); } catch { /* A organizacao foi criada; a mensagem de carregamento permanece visivel. */ } }} />}
             </div>
           ) : !data ? (
             <div className="empty">Carregando dados...</div>
@@ -272,37 +287,30 @@ function Shell({ logout }: { logout: () => void }) {
   );
 }
 function App() {
-  const [authenticated, setAuthenticated] = useState(
-    isMock ? sessionStorage.getItem("rr-auth") === "true" : false,
-  );
-  const [checking, setChecking] = useState(!isMock);
+  const [user, setUser] = useState<User | null>(null);
+  const [checking, setChecking] = useState(true);
+  const [sessionError, setSessionError] = useState("");
+  const [notice, setNotice] = useState("");
+  async function checkSession() {
+    setChecking(true); setSessionError("");
+    try {
+      if (isMock && sessionStorage.getItem("rr-auth") !== "true") { setUser(null); return; }
+      setUser(await api.me());
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) setUser(null);
+      else setSessionError(error instanceof Error ? error.message : "Não foi possível verificar a sessão.");
+    } finally { setChecking(false); }
+  }
+  useEffect(() => { void checkSession(); }, []);
   useEffect(() => {
-    if (!isMock)
-      api
-        .me()
-        .then(() => setAuthenticated(true))
-        .catch(() => setAuthenticated(false))
-        .finally(() => setChecking(false));
+    const expire = () => { setUser(null); setNotice("Sua sessão expirou. Entre novamente."); };
+    window.addEventListener("rr-session-expired", expire);
+    return () => window.removeEventListener("rr-session-expired", expire);
   }, []);
   if (checking) return <div className="empty">Verificando sessão...</div>;
-  return (
-    <BrowserRouter>
-      {authenticated ? (
-        <Shell
-          logout={() => {
-            void api
-              .logout()
-              .then(() => {
-                sessionStorage.removeItem("rr-auth");
-                setAuthenticated(false);
-              })
-              .catch(() => alert("Não foi possível sair."));
-          }}
-        />
-      ) : (
-        <Login onLogin={() => setAuthenticated(true)} />
-      )}
-    </BrowserRouter>
-  );
+  if (sessionError) return <div className="login-page"><div className="login-card"><h2>Não foi possível verificar a sessão</h2><p role="alert">{sessionError}</p><button className="btn primary" onClick={() => void checkSession()}>Tentar novamente</button></div></div>;
+  return <BrowserRouter>{user ? <Shell user={user} logout={() => {
+    void api.logout().then(() => { if (isMock) sessionStorage.removeItem("rr-auth"); setUser(null); setNotice(""); }).catch((error: unknown) => { if (!(error instanceof ApiError && error.status === 401)) alert(error instanceof Error ? error.message : "Não foi possível sair."); });
+  }} /> : <Login notice={notice} onLogin={(nextUser) => {setNotice(""); setUser(nextUser);}} />}</BrowserRouter>;
 }
 export default App;

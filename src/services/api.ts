@@ -1,166 +1,48 @@
-﻿import type { Activity, Lead, Proposal, Rules, Store, Task } from "../types";
+﻿import type { Activity, CreatedOrganization, ImportReport, Lead, Proposal, Rules, Store, Task, User } from "../types";
 import { initial } from "../mocks/data";
-export const isMock = import.meta.env.VITE_USE_MOCKS !== "false";
+export const isMock = import.meta.env.VITE_USE_MOCKS === "true";
 const base = import.meta.env.VITE_API_URL || "http://localhost:3000/api/v1";
 const key = "revenue-recovery-demo-v1";
-function read(): Store {
-  try {
-    return (
-      (JSON.parse(localStorage.getItem(key) || "null") as Store) ||
-      structuredClone(initial)
-    );
-  } catch {
-    return structuredClone(initial);
-  }
-}
-function write(s: Store) {
-  localStorage.setItem(key, JSON.stringify(s));
-}
-async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
-  const response = await fetch(`${base}${path}`, {
-    ...options,
-    credentials: "include",
-    headers: { "Content-Type": "application/json", ...options.headers },
-  });
+function read(): Store { try { return JSON.parse(localStorage.getItem(key) || "null") as Store || structuredClone(initial); } catch { return structuredClone(initial); } }
+function write(s: Store) { localStorage.setItem(key, JSON.stringify(s)); }
+export class ApiError extends Error { constructor(public status: number, message: string) { super(message); this.name = "ApiError"; } }
+const messages: Record<number,string> = {400:"Dados inválidos. Confira as informações enviadas.",401:"Sessão ou credenciais inválidas. Entre novamente.",403:"Acesso negado. Verifique suas permissões e o vínculo com a organização.",404:"Registro ou serviço não encontrado.",409:"Não foi possível identificar uma única organização ativa para esta conta.",413:"O limite de registros ou de tamanho do arquivo foi excedido.",429:"Muitas tentativas. Aguarde e tente novamente.",503:"Serviço temporariamente indisponível. Tente novamente mais tarde."};
+async function request<T>(path:string, options:RequestInit={}):Promise<T> {
+  let response:Response;
+  try { response = await fetch(`${base}${path}`, {...options, credentials:"include", headers:options.body instanceof FormData ? options.headers : {"Content-Type":"application/json",...options.headers}}); }
+  catch { throw new ApiError(0,"Não foi possível conectar ao servidor. Verifique sua conexão e tente novamente."); }
   if (!response.ok) {
-    let message = `Erro ${response.status}`;
-    try {
-      const body = (await response.json()) as { message?: string };
-      message = body.message || message;
-    } catch {}
-    throw new Error(message);
+    let detail="";
+    try { const body=await response.json() as {message?:unknown;error?:unknown;details?:unknown}; detail=[body.message,body.error,body.details].filter((v):v is string=>typeof v==="string" && !!v).join(" · "); } catch { /* resposta sem JSON */ }
+    if(response.status===401 && path!=="/auth/login" && path!=="/auth/me") window.dispatchEvent(new Event("rr-session-expired"));
+    throw new ApiError(response.status,[messages[response.status] || `Erro ${response.status}.`,detail].filter(Boolean).join(" "));
   }
-  if (response.status === 204) return undefined as T;
+  if(response.status===204) return undefined as T;
   return response.json() as Promise<T>;
 }
-const json = (method: string, data: unknown): RequestInit => ({
-  method,
-  body: JSON.stringify(data),
-});
-export const api = {
-  login: async (email: string, password: string) =>
-    isMock
-      ? { name: "Ana Carolina", email }
-      : request<{ name: string; email: string }>(
-          "/auth/login",
-          json("POST", { email, password }),
-        ),
-  me: async () =>
-    isMock
-      ? { name: "Ana Carolina", email: "ana@empresa.com.br" }
-      : request<{ name: string; email: string }>("/auth/me"),
-  logout: async () => {
-    if (!isMock) await request("/auth/logout", { method: "POST" });
-  },
-  load: async (): Promise<Store> => {
-    if (isMock) return read();
-    const [leads, tasks, proposals, rules] = await Promise.all([
-      request<Lead[]>("/leads"),
-      request<Task[]>("/tasks"),
-      request<Proposal[]>("/proposals"),
-      request<Rules>("/settings/recovery-rules"),
-    ]);
-    return { leads, tasks, proposals, rules, activities: [] };
-  },
-  lead: async (lead: Lead, existing: boolean) => {
-    if (isMock) {
-      const s = read();
-      s.leads = existing
-        ? s.leads.map((x) => (x.id === lead.id ? lead : x))
-        : [lead, ...s.leads];
-      write(s);
-    } else
-      await request(
-        existing ? `/leads/${lead.id}` : "/leads",
-        json(existing ? "PATCH" : "POST", lead),
-      );
-  },
-  task: async (task: Task, existing: boolean) => {
-    if (isMock) {
-      const s = read();
-      s.tasks = existing
-        ? s.tasks.map((x) => (x.id === task.id ? task : x))
-        : [task, ...s.tasks];
-      write(s);
-    } else
-      await request(
-        existing ? `/tasks/${task.id}` : "/tasks",
-        json(existing ? "PATCH" : "POST", task),
-      );
-  },
-  proposal: async (p: Proposal, existing: boolean) => {
-    if (isMock) {
-      const s = read();
-      s.proposals = existing
-        ? s.proposals.map((x) => (x.id === p.id ? p : x))
-        : [p, ...s.proposals];
-      write(s);
-    } else
-      await request(
-        existing ? `/proposals/${p.id}` : `/leads/${p.leadId}/proposals`,
-        json(existing ? "PATCH" : "POST", p),
-      );
-  },
-  activity: async (a: Activity) => {
-    if (isMock) {
-      const s = read();
-      s.activities = [a, ...s.activities];
-      write(s);
-    } else await request(`/leads/${a.leadId}/activities`, json("POST", a));
-  },
-  activities: async (id: string) =>
-    isMock
-      ? read().activities.filter((a) => a.leadId === id)
-      : request<Activity[]>(`/leads/${id}/activities`),
-  rules: async (r: Rules) => {
-    if (isMock) {
-      const s = read();
-      s.rules = r;
-      write(s);
-    } else await request("/settings/recovery-rules", json("PUT", r));
-  },
-  import: async (file: File) => {
-    if (!isMock) {
-      const data = new FormData();
-      data.append("file", file);
-      const res = await fetch(`${base}/leads/import`, {
-        method: "POST",
-        credentials: "include",
-        body: data,
-      });
-      if (!res.ok) throw new Error("Falha ao importar CSV");
-      return;
-    }
-    const text = await file.text();
-    const lines = text.split(/\r?\n/).filter(Boolean);
-    const headers =
-      lines
-        .shift()
-        ?.split(",")
-        .map((x) => x.trim().toLowerCase()) || [];
-    if (!headers.includes("nome"))
-      throw new Error("O CSV precisa conter a coluna nome.");
-    const s = read();
-    for (const line of lines) {
-      const fields = line.split(",");
-      const get = (name: string) => fields[headers.indexOf(name)]?.trim() || "";
-      if (get("nome"))
-        s.leads.unshift({
-          id: crypto.randomUUID(),
-          name: get("nome"),
-          company: get("empresa"),
-          phone: get("telefone"),
-          email: get("email"),
-          source: "csv",
-          stage: "new",
-          value: Number(get("valor")) || 0,
-          owner: get("responsavel") || "Não atribuído",
-          lastActivity: new Date().toISOString().slice(0, 10),
-          priority: "medium",
-          interest: "",
-          description: "",
-        });
-    }
-    write(s);
-  },
+const json=(method:string,data:unknown):RequestInit=>({method,body:JSON.stringify(data)});
+export const api={
+ login:async(email:string,password:string):Promise<User>=>isMock?{id:"demo-user",name:"Ana Carolina",email}:request<User>("/auth/login",json("POST",{email,password})),
+ me:async():Promise<User>=>isMock?{id:"demo-user",name:"Ana Carolina",email:"ana@empresa.com.br"}:request<User>("/auth/me"),
+ logout:async()=>{if(!isMock) await request("/auth/logout",{method:"POST"});},
+ createOrganization:async(name:string):Promise<CreatedOrganization>=>{
+  const trimmed=name.trim();
+  if (!trimmed || trimmed.length>120) throw new ApiError(400,"Informe um nome de 1 a 120 caracteres.");
+  if (isMock) throw new ApiError(409,"A organiza\u00e7\u00e3o de demonstra\u00e7\u00e3o j\u00e1 est\u00e1 dispon\u00edvel.");
+  return request<CreatedOrganization>("/organizations",json("POST",{name:trimmed}));
+ },
+ load:async():Promise<Store>=>{if(isMock)return read(); const [leads,tasks,proposals,rules]=await Promise.all([request<Lead[]>("/leads"),request<Task[]>("/tasks"),request<Proposal[]>("/proposals"),request<Rules>("/settings/recovery-rules")]); return {leads,tasks,proposals,rules,activities:[]};},
+ lead:async(lead:Lead,existing:boolean)=>{if(isMock){const s=read();s.leads=existing?s.leads.map(x=>x.id===lead.id?lead:x):[lead,...s.leads];write(s);}else{const {id,lastActivity,...payload}=lead;await request(existing?`/leads/${id}`:"/leads",json(existing?"PATCH":"POST",payload));}},
+ task:async(task:Task,existing:boolean)=>{if(isMock){const s=read();s.tasks=existing?s.tasks.map(x=>x.id===task.id?task:x):[task,...s.tasks];write(s);}else{const {id,...payload}=task;await request(existing?`/tasks/${id}`:"/tasks",json(existing?"PATCH":"POST",payload));}},
+ proposal:async(p:Proposal,existing:boolean)=>{if(isMock){const s=read();s.proposals=existing?s.proposals.map(x=>x.id===p.id?p:x):[p,...s.proposals];write(s);}else{const payload=existing?{leadId:p.leadId,value:p.value,status:p.status,sentAt:p.sentAt}:{value:p.value,status:p.status,sentAt:p.sentAt};await request(existing?`/proposals/${p.id}`:`/leads/${p.leadId}/proposals`,json(existing?"PATCH":"POST",payload));}},
+ activity:async(a:Activity)=>{if(isMock){const s=read();s.activities=[a,...s.activities];write(s);}else await request(`/leads/${a.leadId}/activities`,json("POST",{type:a.type,text:a.text}));},
+ activities:async(id:string)=>isMock?read().activities.filter(a=>a.leadId===id):request<Activity[]>(`/leads/${id}/activities`),
+ rules:async(r:Rules)=>{if(isMock){const s=read();s.rules=r;write(s);}else await request("/settings/recovery-rules",json("PUT",r));},
+ import:async(file:File):Promise<ImportReport>=>{
+  if(!isMock){const data=new FormData();data.append("file",file);return request<ImportReport>("/leads/import",{method:"POST",body:data});}
+  const text=await file.text();const lines=text.split(/\r?\n/).filter(Boolean);const headers=lines.shift()?.split(",").map(x=>x.trim().toLowerCase())||[];if(!headers.includes("nome"))throw new Error("O CSV precisa conter a coluna nome.");
+  const s=read();const report:ImportReport={total:lines.length,imported:0,duplicates:0,errors:0,details:[]};
+  for(const [index,line] of lines.entries()){const fields=line.split(",");const get=(name:string)=>fields[headers.indexOf(name)]?.trim()||"";if(get("nome")){s.leads.unshift({id:crypto.randomUUID(),name:get("nome"),company:get("empresa"),phone:get("telefone"),email:get("email"),source:"csv",stage:"new",value:Number(get("valor"))||0,owner:get("responsavel")||"Não atribuído",lastActivity:new Date().toISOString().slice(0,10),priority:"medium",interest:"",description:""});report.imported++;}else{report.errors++;report.details.push({line:index+2,message:"Nome obrigatório"});}}
+  write(s);return report;
+ }
 };

@@ -15,16 +15,13 @@ export function LeadDetail() {
   const [mode, setMode] = useState("");
   const [text, setText] = useState("");
   const [error, setError] = useState("");
-  useEffect(() => {
-    api
-      .activities(id)
-      .then(setActivities)
-      .catch((e) =>
-        setError(
-          e instanceof Error ? e.message : "Erro ao carregar atividades",
-        ),
-      );
-  }, [id]);
+  const [activitiesLoading, setActivitiesLoading] = useState(true);
+  const [activityError, setActivityError] = useState("");
+  function loadActivities() {
+    setActivitiesLoading(true); setActivityError("");
+    return api.activities(id).then(setActivities).catch((e: unknown) => { setActivityError(e instanceof Error ? e.message : "Erro ao carregar atividades"); }).finally(() => setActivitiesLoading(false));
+  }
+  useEffect(() => { void loadActivities(); }, [id]);
   async function add(e: FormEvent) {
     e.preventDefault();
     try {
@@ -111,7 +108,7 @@ export function LeadDetail() {
               ))}
             </div>
             {error && <p className="error">{error}</p>}
-            {activities.length ? (
+            {activitiesLoading ? <div className="empty">Carregando atividades...</div> : activityError ? <div className="empty" role="alert">{activityError}<div><button className="btn" onClick={() => void loadActivities()}>Tentar novamente</button></div></div> : activities.length ? (
               [...activities]
                 .sort((a, b) => b.date.localeCompare(a.date))
                 .map((a) => (
@@ -173,10 +170,12 @@ export function LeadDetail() {
               Detalhes
               <textarea
                 required
+                maxLength={5000}
                 value={text}
                 onChange={(e) => setText(e.target.value)}
               />
             </label>
+            {error && <p className="error" role="alert">{error}</p>}
             <div className="form-actions">
               <button className="btn primary">Registrar</button>
             </div>
@@ -271,6 +270,10 @@ export function Settings() {
               <p>
                 {tab === "Regras de recuperação"
                   ? "Defina quando uma oportunidade precisa de atenção."
+                  : tab === "Usuários"
+                    ? "Acompanhe os acessos à organização e seus perfis."
+                    : tab === "Perfil da empresa"
+                      ? "Informações da organização vinculada à sua conta."
                   : "Configuração disponível futuramente."}
               </p>
             </div>
@@ -283,6 +286,7 @@ export function Settings() {
                   <input
                     type="number"
                     min="1"
+                    step="1"
                     required
                     value={rules.proposalDays}
                     onChange={(e) =>
@@ -301,6 +305,7 @@ export function Settings() {
                   <input
                     type="number"
                     min="1"
+                    step="1"
                     required
                     value={rules.newLeadHours}
                     onChange={(e) =>
@@ -319,6 +324,7 @@ export function Settings() {
                   <input
                     type="number"
                     min="1"
+                    step="1"
                     required
                     value={rules.inactiveDays}
                     onChange={(e) =>
@@ -338,6 +344,7 @@ export function Settings() {
                   <input
                     type="number"
                     min="0"
+                    step="0.01"
                     required
                     value={rules.highValue}
                     onChange={(e) =>
@@ -351,6 +358,18 @@ export function Settings() {
                 <button className="btn primary">Salvar regras</button>
               </div>
             </form>
+          ) : tab === "Usuários" ? (
+            <div className="organization-settings">
+              <div className="organization-notice">
+                <strong>Gestão de usuários em preparação</strong>
+                <p>A lista de membros e os convites serão disponibilizados quando a integração com a organização estiver pronta.</p>
+              </div>
+              <div className="organization-section-head"><div><h3>Membros da organização</h3><p>Os perfis e acessos serão definidos pela organização.</p></div><button className="btn" disabled title="Disponível após a integração">Convidar usuário</button></div>
+              <Empty text="Os membros serão exibidos aqui após a integração." />
+              <div className="role-guide"><strong>Perfis previstos</strong><p><b>Proprietário</b> · administra a organização e seus acessos</p><p><b>Administrador</b> · gerencia usuários e configurações</p><p><b>Membro</b> · trabalha com os dados comerciais permitidos</p></div>
+            </div>
+          ) : tab === "Perfil da empresa" ? (
+            <div className="organization-settings"><div className="organization-notice"><strong>Organização vinculada à conta</strong><p>As informações da empresa serão exibidas aqui após a integração. O acesso aos dados dependerá do vínculo autorizado pelo backend.</p></div></div>
           ) : (
             <Empty text="Esta seção será habilitada quando o backend estiver disponível." />
           )}

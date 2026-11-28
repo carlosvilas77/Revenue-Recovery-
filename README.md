@@ -1,20 +1,41 @@
 ﻿# Revenue Recovery — frontend
 
-Aplicação React + TypeScript + Vite para gestão comercial. Requer Node.js 20.19+ ou 22.12+.
+Aplicação React + TypeScript + Vite. Requer Node.js 20.19+ ou 22.12+.
 
-```bash
+```powershell
 cd frontend
 npm install
-cp .env.example .env
+Copy-Item .env.example .env
 npm run dev
 ```
 
-No PowerShell, use `Copy-Item .env.example .env`. Acesse o endereço exibido pelo Vite. Para verificar tipos e gerar a versão de produção, execute `npm run build`.
+Para verificar: `npm run build` e `npm test`. O teste usa respostas HTTP simuladas e não valida o banco real.
 
-## Modos de dados
+## Configuração
 
-Com `VITE_USE_MOCKS=true`, entre com qualquer e-mail e senha. Os dados de demonstração são armazenados no localStorage do navegador; removendo a chave `revenue-recovery-demo-v1` a base inicial é restaurada. A sessão de demonstração usa sessionStorage. O CSV de demonstração aceita cabeçalhos simples separados por vírgula: `nome,empresa,telefone,email,valor,responsavel` (sem campos com vírgulas ou aspas). A importação real envia o arquivo ao backend.
+O arquivo `.env.example` define:
 
-Com `VITE_USE_MOCKS=false`, configure `VITE_API_URL` e disponibilize o backend; não há fallback para dados fictícios. As requisições usam cookies com `credentials: include`. O backend deve permitir credenciais e a origem do frontend no CORS. Os serviços esperam respostas JSON diretas, incluindo arrays para listagens; adapte o contrato caso a API use envelopes ou paginação. A edição de propostas pressupõe `PATCH /proposals/:id`.
+```env
+VITE_API_URL=http://localhost:3000/api/v1
+VITE_USE_MOCKS=false
+```
 
-Os indicadores são calculados a partir da base carregada. Não há histórico suficiente para calcular evolução temporal, tempo médio de fechamento, motivos de perda ou receita atribuída à recuperação; estes dados precisam ser fornecidos pelo backend. Os seletores de período são visuais e ainda não filtram os dados. Integrações externas e seções de configuração além das regras estão sinalizadas como futuras. As regras são armazenadas, mas sua execução depende do backend.
+Reinicie o Vite depois de alterar `.env`. A API real é o padrão: somente o valor literal `true` ativa demonstração. Um `.env` local existente pode sobrescrever o exemplo; confira-o antes de testar a API. No modo real não há fallback para dados fictícios.
+
+A API usa cookies HttpOnly e o cliente envia `credentials: include`; configure `FRONTEND_URL` no backend para a origem exata do Vite. Não é necessário expor chaves do Supabase. A sessão é confirmada em `/auth/me`, sem token no navegador; o servidor não oferece renovação. A API deve ter migration aplicada e usuário, organização e vínculo ativos.
+
+Para demonstração, defina explicitamente `VITE_USE_MOCKS=true` e reinicie o Vite. Qualquer e-mail válido e senha preenchida permitem entrar. Os dados fictícios ficam na chave `revenue-recovery-demo-v1` do localStorage e a indicação de sessão de demonstração no sessionStorage. O CSV demonstrativo aceita campos simples separados por vírgulas, sem aspas ou vírgulas internas; essa simulação não reproduz todas as validações do backend.
+
+## Limitações do contrato
+
+O cadastro legado não cria organização ou vínculo automaticamente. Gestão de membros, convites, recuperação de senha e integrações externas ainda não têm endpoints disponíveis. O texto de responsável não transfere acesso. O servidor define o número da proposta.
+
+A importação real envia `multipart/form-data` com campo `file` e apresenta o relatório devolvido. O processamento pode salvar apenas parte das linhas, inclusive quando ocorre erro: confira os dados antes de repetir.
+
+Dashboard e relatórios apresentam apenas os dados acessíveis carregados. Dados de recuperação, período, evolução temporal e fechamento não estão disponíveis; não são inferidos da data da última atividade. As listagens são arrays diretos e a API rejeita mais de 1.000 registros; falhas bloqueiam a apresentação dos totais. As regras podem ser consultadas, mas sua execução ainda depende do backend; apenas perfis autorizados podem salvá-las.
+
+## Primeira organização
+
+Com `VITE_USE_MOCKS=false`, entre com uma conta existente. Se a consulta comercial retornar 403, a tela mantém a mensagem do servidor e oferece a opção **Criar primeira organização**; um 403 também pode indicar vínculo ou perfil sem autorização. Informe o nome e confirme. O servidor cria o vínculo OWNER e o frontend recarrega os dados. Em caso de 409, tente carregar os dados ou verifique o vínculo existente; não há seleção de organizações.
+
+A migration `002_create_organization.sql` deve estar aplicada no Supabase correto antes do teste real. A aplicação não executa migrations. Ao atualizar a página, a sessão é verificada novamente; `/auth/me` não informa nome ou perfil da organização. No modo demonstração já existe uma organização fictícia.

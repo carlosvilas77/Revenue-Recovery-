@@ -68,3 +68,8 @@ export interface Store {
   activities: Activity[];
   rules: Rules;
 }
+
+export interface User { id: string; name: string; email: string }
+export interface ImportReport { total: number; imported: number; duplicates: number; errors: number; details: { line: number; message: string }[] }
+
+export interface CreatedOrganization { id: string; name: string; role: "OWNER" }

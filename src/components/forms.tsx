@@ -108,12 +108,13 @@ export function LeadForm({
           <input
             type="number"
             min="0"
+            step="0.01"
             value={form.value}
             onChange={(e) => field("value", Number(e.target.value))}
           />
         </label>
         <label>
-          Responsável
+          Responsável (texto informativo; não altera acesso)
           <input
             value={form.owner}
             onChange={(e) => field("owner", e.target.value)}
@@ -217,7 +218,7 @@ export function TaskForm({
           </select>
         </label>
         <label>
-          Responsável
+          Responsável (texto informativo; não altera acesso)
           <input
             value={form.owner}
             onChange={(e) => set({ ...form, owner: e.target.value })}
@@ -298,12 +299,8 @@ export function ProposalForm({
     >
       <form onSubmit={submit} className="form-grid">
         <label>
-          Número
-          <input
-            required
-            value={form.number}
-            onChange={(e) => set({ ...form, number: e.target.value })}
-          />
+          Número da proposta
+          <input value={proposal?.number || "Gerado ao salvar"} disabled />
         </label>
         <label>
           Lead
@@ -325,6 +322,7 @@ export function ProposalForm({
           <input
             type="number"
             min="0"
+            step="0.01"
             required
             value={form.value}
             onChange={(e) => set({ ...form, value: Number(e.target.value) })}

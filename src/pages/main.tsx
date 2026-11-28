@@ -1,5 +1,5 @@
 ﻿import { useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import {
   ArrowDownRight,
   ArrowRight,
@@ -23,11 +23,11 @@ import {
   Bar,
 } from "recharts";
 import { useData } from "../components/context";
-import { Badge, Empty, PageHead } from "../components/ui";
+import { Badge, Empty, Modal, PageHead } from "../components/ui";
 import { LeadForm, TaskForm, ProposalForm } from "../components/forms";
 import { api } from "../services/api";
 import { date, money, priorities, sources, stages } from "../utils";
-import type { Lead, Proposal, Stage, Task } from "../types";
+import type { ImportReport, Lead, Proposal, Stage, Task } from "../types";
 const statusLabels: Record<Proposal["status"], string> = {
   draft: "Rascunho",
   sent: "Enviada",
@@ -37,7 +37,6 @@ const statusLabels: Record<Proposal["status"], string> = {
 };
 export function Dashboard() {
   const { data } = useData();
-  const [period, setPeriod] = useState("30");
   const leads = data.leads;
   const active = leads.filter((l) => !["won", "lost"].includes(l.stage));
   const attention = active.filter((l) => l.priority === "high");
@@ -58,15 +57,15 @@ export function Dashboard() {
       Clock3,
     ],
     [
-      "Em negociação",
+      "Oportunidades em aberto",
       money(active.reduce((s, l) => s + l.value, 0)),
       "Valor das oportunidades",
       CircleDollarSign,
     ],
     [
       "Potencial de recuperação",
-      money(attention.reduce((s, l) => s + l.value, 0)),
-      "Oportunidades prioritárias",
+      "—",
+      "Dados de recuperação indisponíveis",
       ArrowUpRight,
     ],
     [
@@ -86,24 +85,14 @@ export function Dashboard() {
         eyebrow="PAINEL EXECUTIVO"
         title="Visão geral"
         description="Acompanhe suas oportunidades e mantenha o ritmo comercial."
-        action={
-          <select
-            aria-label="Período"
-            value={period}
-            onChange={(e) => setPeriod(e.target.value)}
-          >
-            <option value="7">Últimos 7 dias</option>
-            <option value="30">Últimos 30 dias</option>
-            <option value="90">Últimos 90 dias</option>
-          </select>
-        }
+        action={<span className="badge">Filtro por período indisponível</span>}
       />
       <div className="dashboard-intro">
         <div>
           <span className="dot" /> SEU RESUMO COMERCIAL
         </div>
         <span>
-          Dados atuais da operação · Período selecionado: {period} dias
+          Dados atuais acessíveis à sua conta · sem filtro por período
         </span>
       </div>
       <div className="metrics">
@@ -277,7 +266,12 @@ export function Dashboard() {
 }
 export function Leads() {
   const { data, refresh, notify } = useData();
-  const [search, setSearch] = useState("");
+  const [searchParams, setSearchParams] = useSearchParams();
+  const search = searchParams.get("q") || "";
+  const setSearch = (value: string) => setSearchParams(value ? {q:value} : {});
+  const [report, setReport] = useState<ImportReport | null>(null);
+  const [importError, setImportError] = useState("");
+  const [importing, setImporting] = useState(false);
   const [source, setSource] = useState("");
   const [stage, setStage] = useState("");
   const [priority, setPriority] = useState("");
@@ -311,24 +305,23 @@ export function Leads() {
         action={
           <div className="actions">
             <label className="btn upload">
-              Importar CSV
+              {importing ? "Importando..." : "Importar CSV"}
               <input
+                disabled={importing}
                 type="file"
                 accept=".csv,text/csv"
                 hidden
                 onChange={async (e) => {
                   const f = e.target.files?.[0];
                   if (f) {
+                    setImporting(true); setImportError("");
                     try {
-                      await api.import(f);
+                      const result = await api.import(f);
+                      setReport(result);
                       await refresh();
-                      notify("Importação concluída.");
                     } catch (err) {
-                      notify(
-                        err instanceof Error ? err.message : "Erro ao importar",
-                      );
-                    }
-                    e.target.value = "";
+                      setImportError(`${err instanceof Error ? err.message : "Erro ao importar"} Parte dos dados pode ter sido salva. Confira a lista antes de tentar novamente.`);
+                    } finally { setImporting(false); e.target.value = ""; }
                   }
                 }}
               />
@@ -340,6 +333,8 @@ export function Leads() {
           </div>
         }
       />
+      {importError && <div className="panel import-error" role="alert">{importError}</div>}
+      {report && <Modal title="Resultado da importação" onClose={() => setReport(null)}><div className="import-report" role="status"><p>Total de linhas: <b>{report.total}</b></p><p>Importadas: <b>{report.imported}</b></p><p>Duplicadas: <b>{report.duplicates}</b></p><p>Inválidas ou com erro: <b>{report.errors}</b></p>{report.details.length > 0 && <ul>{report.details.map((detail,index) => <li key={index}>Linha {detail.line}: {detail.message}</li>)}</ul>}</div><div className="form-actions"><button className="btn primary" onClick={() => setReport(null)}>Fechar</button></div></Modal>}
       <section className="panel">
         <div className="table-toolbar">
           <input
@@ -406,7 +401,7 @@ export function Leads() {
             ))}
           </select>
           <select value={sort} onChange={(e) => setSort(e.target.value)}>
-            <option value="date">Mais recentes</option>
+            <option value="date">Atividade mais recente</option>
             <option value="value">Maior valor</option>
           </select>
         </div>
@@ -726,7 +721,6 @@ export function Proposals() {
 }
 export function Analytics() {
   const { data } = useData();
-  const [period, setPeriod] = useState("30");
   const won = data.leads.filter((l) => l.stage === "won");
   const chart = Object.entries(sources)
     .map(([key, name]) => ({
@@ -740,12 +734,7 @@ export function Analytics() {
         eyebrow="INTELIGÊNCIA COMERCIAL"
         title="Relatórios"
         description="Entenda seus resultados e encontre novas oportunidades."
-        action={
-          <select value={period} onChange={(e) => setPeriod(e.target.value)}>
-            <option value="30">Últimos 30 dias</option>
-            <option value="90">Últimos 90 dias</option>
-          </select>
-        }
+        action={<span className="badge">Filtro por período indisponível</span>}
       />
       <div className="metrics four">
         <div className="metric">
@@ -811,8 +800,8 @@ export function Analytics() {
         <section className="panel">
           <div className="panel-head">
             <div>
-              <h2>Desempenho por vendedor</h2>
-              <p>Oportunidades ganhas na base</p>
+              <h2>Distribuição por responsável informado</h2>
+              <p>Texto informado nos leads; não representa atribuição de acesso</p>
             </div>
           </div>
           {[...new Set(data.leads.map((l) => l.owner))].map((owner) => (
