@@ -70,3 +70,37 @@ test('organization creation preserves API error statuses and expires session onl
  }
  assert.equal(expired,1); window.removeEventListener('rr-session-expired',listener);
 });
+
+test('individual reads use authenticated resource endpoints', async () => {
+ for (const [method, path] of [['getLead','leads'],['getTask','tasks'],['getProposal','proposals']]) {
+  calls.length=0; handler=()=>ok({id:'item'});
+  assert.deepEqual(await api[method]('item'),{id:'item'});
+  assert.match(calls[0].url,new RegExp(`/${path}/item$`));
+  assert.equal(calls[0].options.credentials,'include');
+ }
+});
+test('DELETE accepts empty 204 and propagates inaccessible and invalid resources', async () => {
+ for (const [method,path] of [['deleteLead','leads'],['deleteTask','tasks'],['deleteProposal','proposals']]) {
+  calls.length=0; handler=()=>new Response(null,{status:204});
+  assert.equal(await api[method]('item'),undefined);
+  assert.match(calls[0].url,new RegExp(`/${path}/item$`)); assert.equal(calls[0].options.method,'DELETE'); assert.equal(calls[0].options.credentials,'include');
+  for(const status of [400,404]) {handler=()=>new Response('{}',{status});await assert.rejects(api[method]('item'),e=>e instanceof ApiError && e.status===status);}
+ }
+});
+test('individual lead read propagates network error', async () => {
+ handler=()=>{throw new TypeError('network');};
+ await assert.rejects(api.getLead('item'),e=>e instanceof ApiError && e.status===0);
+});
+test('organization listing and current read use distinct endpoints and preserve inactive statuses', async () => {
+ const inactive={id:'org-1',name:'Org',role:'MEMBER',membershipStatus:'inactive',organizationStatus:'active'};
+ calls.length=0;handler=()=>ok([inactive]);assert.deepEqual(await api.organizations(),[inactive]);assert.match(calls[0].url,/\/organizations$/);
+ const current={id:'org-2',name:'Org 2',role:'OWNER',organizationStatus:'active'};
+ calls.length=0;handler=()=>ok(current);assert.deepEqual(await api.currentOrganization(),current);assert.match(calls[0].url,/\/organizations\/current$/);
+ for(const status of [403,409,503]) {handler=()=>new Response('{}',{status});await assert.rejects(api.currentOrganization(),e=>e instanceof ApiError && e.status===status);}
+});
+test('deletion confirmation explicitly explains cascade and disables actions while pending', async () => {
+ const React=await import('react');const {renderToStaticMarkup}=await import('react-dom/server');
+ const {DeleteConfirmation}=await server.ssrLoadModule('/src/components/DeleteResource.tsx');
+ const html=renderToStaticMarkup(React.createElement(DeleteConfirmation,{kind:'lead',name:'Teste',busy:true,error:'',onCancel:()=>{},onConfirm:()=>{}}));
+ assert.match(html,/tarefas, propostas e atividades/);assert.match(html,/permanentemente/);assert.match(html,/Excluindo/);assert.equal((html.match(/disabled=""/g)||[]).length,2);
+});

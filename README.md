@@ -39,3 +39,9 @@ Dashboard e relatórios apresentam apenas os dados acessíveis carregados. Dados
 Com `VITE_USE_MOCKS=false`, entre com uma conta existente. Se a consulta comercial retornar 403, a tela mantém a mensagem do servidor e oferece a opção **Criar primeira organização**; um 403 também pode indicar vínculo ou perfil sem autorização. Informe o nome e confirme. O servidor cria o vínculo OWNER e o frontend recarrega os dados. Em caso de 409, tente carregar os dados ou verifique o vínculo existente; não há seleção de organizações.
 
 A migration `002_create_organization.sql` deve estar aplicada no Supabase correto antes do teste real. A aplicação não executa migrations. Ao atualizar a página, a sessão é verificada novamente; `/auth/me` não informa nome ou perfil da organização. No modo demonstração já existe uma organização fictícia.
+
+## Exclusão e organizações
+
+Em Leads, Tarefas e Propostas, use **Excluir** e confirme a operação. Excluir um lead é permanente e também remove suas tarefas, propostas e atividades vinculadas. No modo de demonstração, a exclusão altera apenas os dados locais. No modo real, a operação depende da API e das restrições da migration aplicadas no banco.
+
+O nome da organização atual é consultado na API. Em **Configurações → Organizações**, são exibidos os vínculos e seus estados, inclusive inativos. Não há seleção ou troca de organização. Em caso de erro ao carregar os dados comerciais, os vínculos também podem ser consultados pela tela de erro. A criação da primeira organização continua disponível nesse fluxo quando cabível.

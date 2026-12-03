@@ -28,6 +28,7 @@ import {
 } from "lucide-react";
 import { DataContext } from "./components/context";
 import { CreateOrganization } from "./components/CreateOrganization";
+import { OrganizationList } from "./components/OrganizationList";
 import {
   Dashboard,
   Leads,
@@ -38,7 +39,7 @@ import {
 } from "./pages/main";
 import { Integrations, LeadDetail, Settings } from "./pages/extra";
 import { api, ApiError, isMock } from "./services/api";
-import type { Store, User } from "./types";
+import type { CurrentOrganization, Store, User } from "./types";
 const nav = [
   ["/", "Visão geral", LayoutDashboard],
   ["/leads", "Leads", Users],
@@ -115,6 +116,11 @@ function Login({ onLogin, notice }: { onLogin: (user: User) => void; notice: str
 }
 function Shell({ logout, user }: { logout: () => void; user: User }) {
   const [data, setData] = useState<Store | null>(null);
+  const [organization, setOrganization] = useState<CurrentOrganization | null>(null);
+  const [organizationError, setOrganizationError] = useState("");
+  const [organizationLoading, setOrganizationLoading] = useState(true);
+  const [showOrganizations, setShowOrganizations] = useState(false);
+  async function loadOrganization() { setOrganizationLoading(true); setOrganizationError(""); try { setOrganization(await api.currentOrganization()); } catch (e) { setOrganization(null); setOrganizationError(e instanceof Error ? e.message : "Erro ao carregar a organiza\u00e7\u00e3o."); } finally { setOrganizationLoading(false); } }
   const [error, setError] = useState("");
   const [errorStatus, setErrorStatus] = useState<number | null>(null);
   const [showCreateOrganization, setShowCreateOrganization] = useState(false);
@@ -136,6 +142,7 @@ function Shell({ logout, user }: { logout: () => void; user: User }) {
   }
   useEffect(() => {
     void refresh().catch(() => {});
+    void loadOrganization();
   }, []);
   function notify(message: string) {
     setToast(message);
@@ -156,8 +163,8 @@ function Shell({ logout, user }: { logout: () => void; user: User }) {
         <div className="workspace">
           <div className="workspace-icon">{isMock ? "D" : "O"}</div>
           <span>
-            <b>{isMock ? "Organização de demonstração" : "Organização"}</b>
-            <small>{isMock ? "Dados de demonstração" : "Identificação pendente"}</small>
+            <b>{organization?.name || "Organização"}</b>
+            <small>{organizationLoading ? "Carregando..." : organizationError ? "Não disponível" : isMock ? "Dados de demonstração" : "Organização atual"}</small>
           </span>
         </div>
         <div className="nav-caption">PRINCIPAL</div>
@@ -252,7 +259,9 @@ function Shell({ logout, user }: { logout: () => void; user: User }) {
               <div className="organization-error-actions"><button className="btn" onClick={() => void refresh().catch(() => {})}>Tentar novamente</button>
               {errorStatus === 403 && !showCreateOrganization && !createdOrganizationName && <button className="btn primary" onClick={() => setShowCreateOrganization(true)}>Criar primeira organização</button>}</div>
               {errorStatus === 403 && !createdOrganizationName && <p>Se você ainda não possui uma organização, pode criá-la. O acesso também pode estar bloqueado por outras razões.</p>}
-              {showCreateOrganization && <CreateOrganization onCancel={() => setShowCreateOrganization(false)} onRetry={() => { setShowCreateOrganization(false); void refresh().catch(() => {}); }} onCreated={async (organization) => { setCreatedOrganizationName(organization.name); setShowCreateOrganization(false); try { await refresh(); navigate("/"); } catch { /* A organizacao foi criada; a mensagem de carregamento permanece visivel. */ } }} />}
+              <button className="btn" onClick={() => setShowOrganizations(!showOrganizations)}>{showOrganizations ? "Ocultar organizações" : "Ver organizações vinculadas"}</button>
+              {showOrganizations && <OrganizationList />}
+              {showCreateOrganization && <CreateOrganization onCancel={() => setShowCreateOrganization(false)} onRetry={() => { setShowCreateOrganization(false); void refresh().catch(() => {}); }} onCreated={async (organization) => { setCreatedOrganizationName(organization.name); setShowCreateOrganization(false); void loadOrganization(); try { await refresh(); navigate("/"); } catch { /* A organizacao foi criada; a mensagem de carregamento permanece visivel. */ } }} />}
             </div>
           ) : !data ? (
             <div className="empty">Carregando dados...</div>
@@ -267,7 +276,7 @@ function Shell({ logout, user }: { logout: () => void; user: User }) {
                 <Route path="/proposals" element={<Proposals />} />
                 <Route path="/analytics" element={<Analytics />} />
                 <Route path="/integrations" element={<Integrations />} />
-                <Route path="/settings" element={<Settings />} />
+                <Route path="/settings" element={<Settings organization={organization} organizationLoading={organizationLoading} organizationError={organizationError} retryOrganization={() => void loadOrganization()} />} />
                 <Route path="*" element={<Navigate to="/" replace />} />
               </Routes>
             </DataContext.Provider>

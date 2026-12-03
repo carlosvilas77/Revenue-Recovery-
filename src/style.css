@@ -1274,3 +1274,8 @@ footer span {
 .create-organization .error { margin: 6px 0; }
 .organization-error-actions { display: flex; gap: 10px; flex-wrap: wrap; margin: 16px 0; }
 .organization-created { margin-bottom: 16px; padding: 14px 16px; border: 1px solid #b9dfcd; border-radius: 8px; background: #edf8f1; color: #275c43; }
+.delete-action { color:#a34a43; }
+.btn.danger { background:#a43f38; border-color:#a43f38; color:white; }
+.delete-warning { background:#fff4f1; border:1px solid #f1d7d1; padding:12px; border-radius:6px; margin-top:14px; color:#93483f; }
+.organization-membership { border-top:1px solid #e5ece9; padding:14px 0; }
+.organization-membership p { margin:4px 0; }

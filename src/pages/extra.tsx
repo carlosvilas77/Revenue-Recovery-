@@ -1,16 +1,27 @@
 ﻿import { useEffect, useState, type FormEvent } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import { ArrowLeft, Plus } from "lucide-react";
 import { useData } from "../components/context";
 import { Badge, Empty, Modal, PageHead } from "../components/ui";
 import { LeadForm, ProposalForm, TaskForm } from "../components/forms";
+import { DeleteResource } from "../components/DeleteResource";
+import { OrganizationList } from "../components/OrganizationList";
 import { api } from "../services/api";
 import { date, money, priorities, sources, stages, uid } from "../utils";
-import type { Activity, Rules } from "../types";
+import type { Activity, CurrentOrganization, Lead, Rules } from "../types";
 export function LeadDetail() {
   const { id = "" } = useParams();
   const { data, refresh, notify } = useData();
-  const lead = data.leads.find((l) => l.id === id);
+  const navigate = useNavigate();
+  const [lead, setLead] = useState<Lead | null>(null);
+  const [leadLoading, setLeadLoading] = useState(true);
+  const [leadError, setLeadError] = useState("");
+  const [leadAttempt, setLeadAttempt] = useState(0);
+  useEffect(() => {
+    let live = true; setLead(null); setLeadLoading(true); setLeadError("");
+    api.getLead(id).then(value => {if (live) setLead(value);}).catch((e: unknown) => {if (live) setLeadError(e instanceof Error ? e.message : "Erro ao carregar o lead.");}).finally(() => {if (live) setLeadLoading(false);});
+    return () => {live = false;};
+  }, [id, data.leads, leadAttempt]);
   const [activities, setActivities] = useState<Activity[]>([]);
   const [mode, setMode] = useState("");
   const [text, setText] = useState("");
@@ -42,7 +53,8 @@ export function LeadDetail() {
       setError(e instanceof Error ? e.message : "Erro ao salvar");
     }
   }
-  if (!lead) return <Empty text="Lead não encontrado." />;
+  if (leadLoading) return <Empty text="Carregando lead..." />;
+  if (leadError || !lead) return <div className="panel error-panel" role="alert"><h2>Não foi possível carregar o lead</h2><p>{leadError || "Lead indisponível."}</p><button className="btn" onClick={() => setLeadAttempt(n => n + 1)}>Tentar novamente</button> <Link className="btn" to="/leads">Voltar para leads</Link></div>;
   return (
     <>
       <Link className="back" to="/leads">
@@ -53,9 +65,7 @@ export function LeadDetail() {
         title={lead.name}
         description={`${lead.company || "Empresa não informada"} · ${sources[lead.source]}`}
         action={
-          <button className="btn" onClick={() => setMode("edit")}>
-            Editar informações
-          </button>
+          <div className="actions"><button className="btn" onClick={() => setMode("edit")}>Editar informações</button><DeleteResource kind="lead" id={lead.id} name={lead.name} onDeleted={() => navigate("/leads")} /></div>
         }
       />
       <div className="detail-grid">
@@ -223,7 +233,7 @@ export function Integrations() {
     </>
   );
 }
-export function Settings() {
+export function Settings({ organization, organizationLoading, organizationError, retryOrganization }: { organization: CurrentOrganization | null; organizationLoading: boolean; organizationError: string; retryOrganization: () => void }) {
   const { data, refresh, notify } = useData();
   const [tab, setTab] = useState("Regras de recuperação");
   const [rules, setRules] = useState<Rules>(data.rules);
@@ -249,6 +259,7 @@ export function Settings() {
         <div className="settings-nav">
           {[
             "Perfil da empresa",
+            "Organizações",
             "Usuários",
             "Preferências",
             "Regras de recuperação",
@@ -272,7 +283,9 @@ export function Settings() {
                   ? "Defina quando uma oportunidade precisa de atenção."
                   : tab === "Usuários"
                     ? "Acompanhe os acessos à organização e seus perfis."
-                    : tab === "Perfil da empresa"
+                    : tab === "Organizações"
+                      ? "Consulte seus vínculos com organizações."
+                      : tab === "Perfil da empresa"
                       ? "Informações da organização vinculada à sua conta."
                   : "Configuração disponível futuramente."}
               </p>
@@ -358,6 +371,8 @@ export function Settings() {
                 <button className="btn primary">Salvar regras</button>
               </div>
             </form>
+          ) : tab === "Organizações" ? (
+            <OrganizationList />
           ) : tab === "Usuários" ? (
             <div className="organization-settings">
               <div className="organization-notice">
@@ -369,7 +384,7 @@ export function Settings() {
               <div className="role-guide"><strong>Perfis previstos</strong><p><b>Proprietário</b> · administra a organização e seus acessos</p><p><b>Administrador</b> · gerencia usuários e configurações</p><p><b>Membro</b> · trabalha com os dados comerciais permitidos</p></div>
             </div>
           ) : tab === "Perfil da empresa" ? (
-            <div className="organization-settings"><div className="organization-notice"><strong>Organização vinculada à conta</strong><p>As informações da empresa serão exibidas aqui após a integração. O acesso aos dados dependerá do vínculo autorizado pelo backend.</p></div></div>
+            <div className="organization-settings">{organizationLoading ? <p>Carregando organização...</p> : organizationError ? <div role="alert"><p className="error">{organizationError}</p><button className="btn" onClick={retryOrganization}>Tentar novamente</button></div> : organization ? <div className="organization-notice"><strong>{organization.name}</strong><p>Perfil: {organization.role} · Situação: {organization.organizationStatus}</p></div> : <p>Organização não disponível.</p>}</div>
           ) : (
             <Empty text="Esta seção será habilitada quando o backend estiver disponível." />
           )}

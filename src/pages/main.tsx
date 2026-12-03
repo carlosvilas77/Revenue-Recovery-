@@ -25,6 +25,7 @@ import {
 import { useData } from "../components/context";
 import { Badge, Empty, Modal, PageHead } from "../components/ui";
 import { LeadForm, TaskForm, ProposalForm } from "../components/forms";
+import { DeleteResource } from "../components/DeleteResource";
 import { api } from "../services/api";
 import { date, money, priorities, sources, stages } from "../utils";
 import type { ImportReport, Lead, Proposal, Stage, Task } from "../types";
@@ -417,6 +418,7 @@ export function Leads() {
                 <th>RESPONSÁVEL</th>
                 <th>ÚLTIMA ATIVIDADE</th>
                 <th>PRIORIDADE</th>
+                <th>AÇÕES</th>
               </tr>
             </thead>
             <tbody>
@@ -442,6 +444,7 @@ export function Leads() {
                   <td>
                     <Badge tone={l.priority}>{priorities[l.priority]}</Badge>
                   </td>
+                  <td><DeleteResource kind="lead" id={l.id} name={l.name} /></td>
                 </tr>
               ))}
             </tbody>
@@ -620,6 +623,7 @@ export function Tasks() {
               <button className="btn" onClick={() => setEdit(t)}>
                 Editar
               </button>
+              <DeleteResource kind="task" id={t.id} name={t.title} />
             </div>
           ))
         ) : (
@@ -698,6 +702,7 @@ export function Proposals() {
                   <button className="btn" onClick={() => setEdit(p)}>
                     Editar
                   </button>
+                  <DeleteResource kind="proposal" id={p.id} name={p.number} />
                 </td>
               </tr>
             ))}
