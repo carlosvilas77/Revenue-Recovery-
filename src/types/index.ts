@@ -75,3 +75,10 @@ export interface ImportReport { total: number; imported: number; duplicates: num
 export interface CreatedOrganization { id: string; name: string; role: "OWNER" }
 export interface OrganizationMembership { id: string; name: string; role: string; membershipStatus: string; organizationStatus: string }
 export interface CurrentOrganization { id: string; name: string; role: string; organizationStatus: string }
+export type OrganizationMemberRole = "OWNER" | "ADMIN" | "USER" | "MEMBER" | "MANAGER" | "SALES_REP";
+export interface OrganizationMember { userId: string; name: string; email: string; role: OrganizationMemberRole; status: "active" | "inactive"; joinedAt: string }
+export interface OrganizationMembersPage { total: number; activeCount: number; page: number; pageSize: number; members: OrganizationMember[] }
+export interface OrganizationMemberRoleUpdate { userId: string; role: "ADMIN" | "USER"; status: string }
+export interface ReceivedInvitation { id: string; organization_id: string; organization_name: string; role: string; created_at: string; expires_at: string }
+export interface SentInvitation { id: string; email: string; role: string; invitedBy: string; createdAt: string; expiresAt: string }
+export interface InvitationCreated { id: string; email: string; role: string; expiresAt: string; status: "pending" }

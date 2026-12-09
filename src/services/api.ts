@@ -1,8 +1,14 @@
-﻿import type { Activity, CreatedOrganization, CurrentOrganization, OrganizationMembership, ImportReport, Lead, Proposal, Rules, Store, Task, User } from "../types";
+﻿import type { Activity, CreatedOrganization, CurrentOrganization, OrganizationMembership, ReceivedInvitation, SentInvitation, InvitationCreated, ImportReport, Lead, Proposal, Rules, Store, Task, User } from "../types";
 import { initial } from "../mocks/data";
+import type { OrganizationMember, OrganizationMemberRoleUpdate, OrganizationMembersPage } from "../types";
 export const isMock = import.meta.env.VITE_USE_MOCKS === "true";
 const base = import.meta.env.VITE_API_URL || "http://localhost:3000/api/v1";
 const key = "revenue-recovery-demo-v1";
+let demoMembers: OrganizationMember[] = [
+  { userId: "demo-user", name: "Ana Carolina", email: "ana@empresa.com.br", role: "OWNER", status: "active", joinedAt: "2025-01-08T12:00:00.000Z" },
+  { userId: "demo-admin", name: "Marcos Lima", email: "marcos@empresa.com.br", role: "ADMIN", status: "active", joinedAt: "2025-02-14T12:00:00.000Z" },
+  { userId: "demo-sales", name: "Juliana Costa", email: "juliana@empresa.com.br", role: "USER", status: "active", joinedAt: "2025-03-02T12:00:00.000Z" },
+];
 function read(): Store { try { return JSON.parse(localStorage.getItem(key) || "null") as Store || structuredClone(initial); } catch { return structuredClone(initial); } }
 function write(s: Store) { localStorage.setItem(key, JSON.stringify(s)); }
 export class ApiError extends Error { constructor(public status: number, message: string) { super(message); this.name = "ApiError"; } }
@@ -22,7 +28,7 @@ async function request<T>(path:string, options:RequestInit={}):Promise<T> {
 }
 const json=(method:string,data:unknown):RequestInit=>({method,body:JSON.stringify(data)});
 export const api={
- login:async(email:string,password:string):Promise<User>=>isMock?{id:"demo-user",name:"Ana Carolina",email}:request<User>("/auth/login",json("POST",{email,password})),
+ register:async(input:{name:string;email:string;password:string;passwordConfirmation:string}):Promise<User>=>{if(isMock)throw new ApiError(501,"Cadastro disponível somente com a API.");return request<User>("/auth/create",json("POST",input));}, login:async(email:string,password:string):Promise<User>=>isMock?{id:"demo-user",name:"Ana Carolina",email}:request<User>("/auth/login",json("POST",{email,password})),
  me:async():Promise<User>=>isMock?{id:"demo-user",name:"Ana Carolina",email:"ana@empresa.com.br"}:request<User>("/auth/me"),
  logout:async()=>{if(!isMock) await request("/auth/logout",{method:"POST"});},
  createOrganization:async(name:string):Promise<CreatedOrganization>=>{
@@ -32,7 +38,25 @@ export const api={
   return request<CreatedOrganization>("/organizations",json("POST",{name:trimmed}));
  },
  organizations:async():Promise<OrganizationMembership[]>=>isMock?[{id:"demo-org",name:"Organiza\u00e7\u00e3o de demonstra\u00e7\u00e3o",role:"OWNER",membershipStatus:"active",organizationStatus:"active"}]:request<OrganizationMembership[]>("/organizations"),
- currentOrganization:async():Promise<CurrentOrganization>=>isMock?{id:"demo-org",name:"Organiza\u00e7\u00e3o de demonstra\u00e7\u00e3o",role:"OWNER",organizationStatus:"active"}:request<CurrentOrganization>("/organizations/current"),
+ currentOrganization:async():Promise<CurrentOrganization>=>isMock?{id:"demo-org",name:"Organiza\u00e7\u00e3o de demonstra\u00e7\u00e3o",role:"OWNER",organizationStatus:"active"}:request<CurrentOrganization>("/organizations/current"), receivedInvitations:async():Promise<ReceivedInvitation[]>=>isMock?[]:request<ReceivedInvitation[]>("/organizations/invitations"),
+ organizationMembers:async(page=1,pageSize=50):Promise<OrganizationMembersPage>=>{
+  const safePage=Math.max(1,Math.floor(page)),safeSize=Math.min(100,Math.max(1,Math.floor(pageSize)));
+  if(isMock){const activeCount=demoMembers.filter(member=>member.status.toLowerCase()==="active").length;return {total:demoMembers.length,activeCount,page:safePage,pageSize:safeSize,members:structuredClone(demoMembers.slice((safePage-1)*safeSize,safePage*safeSize))};}
+  return request<OrganizationMembersPage>(`/organizations/current/members?page=${safePage}&pageSize=${safeSize}`);
+ },
+ updateOrganizationMemberRole:async(userId:string,role:"ADMIN"|"USER"):Promise<OrganizationMemberRoleUpdate>=>{
+  if(isMock){const member=demoMembers.find(item=>item.userId===userId&&item.status.toLowerCase()==="active");if(!member)throw new ApiError(404,"Vínculo ativo não encontrado.");if(member.role==="OWNER")throw new ApiError(403,"Ação não permitida para este perfil ou membro.");member.role=role;return {userId,role,status:member.status};}
+  return request<OrganizationMemberRoleUpdate>(`/organizations/current/members/${encodeURIComponent(userId)}/role`,json("PATCH",{role}));
+ },
+ removeOrganizationMember:async(userId:string):Promise<void>=>{
+  if(isMock){const member=demoMembers.find(item=>item.userId===userId&&item.status.toLowerCase()==="active");if(!member)throw new ApiError(404,"Vínculo ativo não encontrado.");if(member.role==="OWNER")throw new ApiError(403,"Ação não permitida para este perfil ou membro.");member.status="inactive";return;}
+  return request<void>(`/organizations/current/members/${encodeURIComponent(userId)}`,{method:"DELETE"});
+ },
+ acceptInvitation:async(id:string)=>{if(isMock)throw new ApiError(501,"Convites não são simulados no modo demonstração.");return request<{organization_id:string;organization_name:string;role:string}>(`/organizations/invitations/${encodeURIComponent(id)}/accept`,{method:"POST"});},
+ declineInvitation:async(id:string)=>{if(isMock)throw new ApiError(501,"Convites não são simulados no modo demonstração.");return request<void>(`/organizations/invitations/${encodeURIComponent(id)}/decline`,{method:"POST"});},
+ sentInvitations:async():Promise<SentInvitation[]>=>isMock?[]:request<SentInvitation[]>("/organizations/current/invitations"),
+ createInvitation:async(email:string,role:"USER"|"ADMIN"):Promise<InvitationCreated>=>{if(isMock)throw new ApiError(501,"Convites não são simulados no modo demonstração.");return request<InvitationCreated>("/organizations/current/invitations",json("POST",{email:email.trim(),role}));},
+ cancelInvitation:async(id:string)=>{if(isMock)throw new ApiError(501,"Convites não são simulados no modo demonstração.");return request<void>(`/organizations/current/invitations/${encodeURIComponent(id)}`,{method:"DELETE"});},
  getLead:async(id:string):Promise<Lead>=>{if(!isMock)return request<Lead>(`/leads/${id}`);const item=read().leads.find(x=>x.id===id);if(!item)throw new ApiError(404,"Lead n\u00e3o encontrado.");return item;},
  getTask:async(id:string):Promise<Task>=>{if(!isMock)return request<Task>(`/tasks/${id}`);const item=read().tasks.find(x=>x.id===id);if(!item)throw new ApiError(404,"Tarefa n\u00e3o encontrada.");return item;},
  getProposal:async(id:string):Promise<Proposal>=>{if(!isMock)return request<Proposal>(`/proposals/${id}`);const item=read().proposals.find(x=>x.id===id);if(!item)throw new ApiError(404,"Proposta n\u00e3o encontrada.");return item;},
@@ -54,3 +78,5 @@ export const api={
   write(s);return report;
  }
 };
+
+

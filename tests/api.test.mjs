@@ -98,6 +98,28 @@ test('organization listing and current read use distinct endpoints and preserve 
  calls.length=0;handler=()=>ok(current);assert.deepEqual(await api.currentOrganization(),current);assert.match(calls[0].url,/\/organizations\/current$/);
  for(const status of [403,409,503]) {handler=()=>new Response('{}',{status});await assert.rejects(api.currentOrganization(),e=>e instanceof ApiError && e.status===status);}
 });
+test('invitation inbox and organization invitation management use documented cookie endpoints', async () => {
+ const received=[{id:'invite-1',organization_id:'org-1',organization_name:'Empresa Exemplo',role:'USER',created_at:'2026-12-01T12:00:00Z',expires_at:'2026-12-08T12:00:00Z'}];
+ calls.length=0;handler=()=>ok(received);assert.deepEqual(await api.receivedInvitations(),received);assert.match(calls[0].url,/\/organizations\/invitations$/);assert.equal(calls[0].options.credentials,'include');
+ calls.length=0;handler=()=>ok({organization_id:'org-1',organization_name:'Empresa Exemplo',role:'USER'});await api.acceptInvitation('invite-1');assert.match(calls[0].url,/\/organizations\/invitations\/invite-1\/accept$/);assert.equal(calls[0].options.method,'POST');assert.equal(calls[0].options.body,undefined);assert.equal(calls[0].options.credentials,'include');
+ calls.length=0;handler=()=>new Response(null,{status:204});assert.equal(await api.declineInvitation('invite-1'),undefined);assert.match(calls[0].url,/\/organizations\/invitations\/invite-1\/decline$/);
+ calls.length=0;handler=()=>ok([{id:'invite-2',email:'pessoa@example.com',role:'ADMIN',invitedBy:'Admin',createdAt:'2026-12-01T12:00:00Z',expiresAt:'2026-12-08T12:00:00Z'}]);assert.equal((await api.sentInvitations()).length,1);assert.match(calls[0].url,/\/organizations\/current\/invitations$/);
+ calls.length=0;handler=()=>new Response(JSON.stringify({id:'invite-3',email:'pessoa@example.com',role:'USER',expiresAt:'2026-12-08T12:00:00Z',status:'pending'}),{status:201});await api.createInvitation(' pessoa@example.com ','USER');assert.deepEqual(JSON.parse(calls[0].options.body),{email:'pessoa@example.com',role:'USER'});assert.equal(calls[0].options.credentials,'include');
+ calls.length=0;handler=()=>new Response(null,{status:204});assert.equal(await api.cancelInvitation('invite-3'),undefined);assert.match(calls[0].url,/\/organizations\/current\/invitations\/invite-3$/);assert.equal(calls[0].options.method,'DELETE');
+});
+test('invitation API keeps actionable HTTP statuses and handles 204 without parsing JSON', async () => {
+ for(const [operation,status] of [[()=>api.acceptInvitation('id'),409],[()=>api.createInvitation('a@example.com','USER'),409],[()=>api.cancelInvitation('id'),403],[()=>api.receivedInvitations(),503]]) {handler=()=>new Response(JSON.stringify({message:'backend detail'}),{status});await assert.rejects(operation(),error=>error instanceof ApiError&&error.status===status&&error.message.includes('backend detail'));}
+ handler=()=>new Response(null,{status:204});assert.equal(await api.declineInvitation('id'),undefined);
+});
+test('organization member endpoints paginate, send only role, and accept a 204 removal', async () => {
+ const page={total:60,activeCount:58,page:2,pageSize:50,members:[{userId:'member-1',name:'Ana Silva',email:'ana@example.com',role:'USER',status:'active',joinedAt:'2026-12-01T12:00:00Z'}]};
+ calls.length=0;handler=()=>ok(page);assert.deepEqual(await api.organizationMembers(2,50),page);assert.match(calls[0].url,/\/organizations\/current\/members\?page=2&pageSize=50$/);assert.equal(calls[0].options.credentials,'include');
+ calls.length=0;handler=()=>ok({userId:'member-1',role:'ADMIN',status:'active'});await api.updateOrganizationMemberRole('member-1','ADMIN');assert.match(calls[0].url,/\/organizations\/current\/members\/member-1\/role$/);assert.equal(calls[0].options.method,'PATCH');assert.deepEqual(JSON.parse(calls[0].options.body),{role:'ADMIN'});assert.equal(calls[0].options.credentials,'include');
+ calls.length=0;handler=()=>new Response(null,{status:204});assert.equal(await api.removeOrganizationMember('member-1'),undefined);assert.match(calls[0].url,/\/organizations\/current\/members\/member-1$/);assert.equal(calls[0].options.method,'DELETE');assert.equal(calls[0].options.credentials,'include');
+});
+test('member mutation preserves permission, missing-link, and service errors', async () => {
+ for(const status of [401,403,404,429,503]) {handler=()=>new Response(JSON.stringify({message:'member operation error'}),{status});await assert.rejects(api.updateOrganizationMemberRole('member-1','USER'),error=>error instanceof ApiError&&error.status===status&&error.message.includes('member operation error'));}
+});
 test('deletion confirmation explicitly explains cascade and disables actions while pending', async () => {
  const React=await import('react');const {renderToStaticMarkup}=await import('react-dom/server');
  const {DeleteConfirmation}=await server.ssrLoadModule('/src/components/DeleteResource.tsx');

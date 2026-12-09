@@ -6,7 +6,8 @@ import { Badge, Empty, Modal, PageHead } from "../components/ui";
 import { LeadForm, ProposalForm, TaskForm } from "../components/forms";
 import { DeleteResource } from "../components/DeleteResource";
 import { OrganizationList } from "../components/OrganizationList";
-import { api } from "../services/api";
+import { OrganizationMembers } from "../components/OrganizationMembers";
+import { api, ApiError } from "../services/api";
 import { date, money, priorities, sources, stages, uid } from "../utils";
 import type { Activity, CurrentOrganization, Lead, Rules } from "../types";
 export function LeadDetail() {
@@ -233,7 +234,7 @@ export function Integrations() {
     </>
   );
 }
-export function Settings({ organization, organizationLoading, organizationError, retryOrganization }: { organization: CurrentOrganization | null; organizationLoading: boolean; organizationError: string; retryOrganization: () => void }) {
+export function Settings({ organization, organizationLoading, organizationError, retryOrganization, currentRole, userId }: { organization: CurrentOrganization | null; organizationLoading: boolean; organizationError: string; retryOrganization: () => void; currentRole: string; userId: string }) {
   const { data, refresh, notify } = useData();
   const [tab, setTab] = useState("Regras de recuperação");
   const [rules, setRules] = useState<Rules>(data.rules);
@@ -374,14 +375,9 @@ export function Settings({ organization, organizationLoading, organizationError,
           ) : tab === "Organizações" ? (
             <OrganizationList />
           ) : tab === "Usuários" ? (
-            <div className="organization-settings">
-              <div className="organization-notice">
-                <strong>Gestão de usuários em preparação</strong>
-                <p>A lista de membros e os convites serão disponibilizados quando a integração com a organização estiver pronta.</p>
-              </div>
-              <div className="organization-section-head"><div><h3>Membros da organização</h3><p>Os perfis e acessos serão definidos pela organização.</p></div><button className="btn" disabled title="Disponível após a integração">Convidar usuário</button></div>
-              <Empty text="Os membros serão exibidos aqui após a integração." />
-              <div className="role-guide"><strong>Perfis previstos</strong><p><b>Proprietário</b> · administra a organização e seus acessos</p><p><b>Administrador</b> · gerencia usuários e configurações</p><p><b>Membro</b> · trabalha com os dados comerciais permitidos</p></div>
+            <div className="user-management-sections">
+              <OrganizationMembers role={currentRole} userId={userId} />
+              <InvitationManagement role={currentRole} />
             </div>
           ) : tab === "Perfil da empresa" ? (
             <div className="organization-settings">{organizationLoading ? <p>Carregando organização...</p> : organizationError ? <div role="alert"><p className="error">{organizationError}</p><button className="btn" onClick={retryOrganization}>Tentar novamente</button></div> : organization ? <div className="organization-notice"><strong>{organization.name}</strong><p>Perfil: {organization.role} · Situação: {organization.organizationStatus}</p></div> : <p>Organização não disponível.</p>}</div>
@@ -393,3 +389,16 @@ export function Settings({ organization, organizationLoading, organizationError,
     </>
   );
 }
+
+function InvitationManagement({role}:{role:string}) {
+ const [email,setEmail]=useState("");const [inviteRole,setInviteRole]=useState<"USER"|"ADMIN">("USER");const [items,setItems]=useState<import("../types").SentInvitation[]|null>(null);const [error,setError]=useState("");const [busy,setBusy]=useState(false);const allowed=["OWNER","ADMIN"].includes(role.toUpperCase());
+ function message(error:unknown, action:"create"|"cancel"|"load"){if(error instanceof ApiError){if(error.status===401)return "Sua sessão expirou. Entre novamente para gerenciar convites.";if(error.status===403)return "Seu papel ou vínculo atual não permite gerenciar convites.";if(error.status===404)return action==="cancel"?"Este convite já expirou, foi respondido ou não está mais disponível.":error.message;if(error.status===409&&action==="create")return "Já existe um vínculo ou convite pendente para este e-mail.";if(error.status===429)return "Muitas tentativas. Aguarde antes de enviar outro convite.";if(error.status===503||error.status===0)return "Serviço indisponível no momento. Tente novamente.";}return error instanceof Error?error.message:"Não foi possível concluir a operação.";}
+ async function load(){try{setError("");setItems(await api.sentInvitations())}catch(e){setItems(null);setError(message(e,"load"))}}
+ useEffect(()=>{if(allowed)void load()},[allowed]);
+ async function create(e:FormEvent){e.preventDefault();if(busy)return;setBusy(true);setError("");try{await api.createInvitation(email,inviteRole);setEmail("");await load()}catch(e){setError(message(e,"create"))}finally{setBusy(false)}}
+ async function cancel(id:string){if(busy||!window.confirm("Cancelar este convite pendente? A pessoa não poderá mais aceitá-lo."))return;setBusy(true);setError("");try{await api.cancelInvitation(id);await load()}catch(e){const feedback=message(e,"cancel");if(e instanceof ApiError&&e.status===404){await load();setError(feedback)}else setError(feedback)}finally{setBusy(false)}}
+ if(!allowed)return <div className="organization-settings"><p>Somente OWNER ou ADMIN pode gerenciar convites da organização.</p></div>;
+ return <div className="organization-settings"><form className="invite-form" onSubmit={create}><h3>Convidar colaborador</h3><label>E-mail<input required type="email" autoComplete="email" value={email} onChange={e=>setEmail(e.target.value)}/></label><label>Perfil<select value={inviteRole} onChange={e=>setInviteRole(e.target.value as "USER"|"ADMIN")}><option value="USER">Usuário</option><option value="ADMIN">Administrador</option></select></label><button className="btn primary" disabled={busy}>{busy?"Enviando...":"Criar convite"}</button><small>O convidado acessa o convite na plataforma após entrar com este e-mail. Não há envio de e-mail ou link.</small></form>{error&&<p className="error" role="alert">{error}<button className="btn" type="button" onClick={()=>void load()}>Tentar novamente</button></p>}<h3>Convites enviados</h3>{items===null&&!error?<p>Carregando convites...</p>:items?.length?items.map(item=><div className="invitation-row" key={item.id}><span className="grow"><b>{item.email}</b><small>{item.role === "ADMIN" ? "Administrador" : "Usuário"} · Enviado {date(item.createdAt)} · Expira {date(item.expiresAt)}</small></span><button className="btn" disabled={busy} onClick={()=>void cancel(item.id)}>Cancelar convite</button></div>):!error?<p>Nenhum convite pendente.</p>:null}</div>;
+}
+
+

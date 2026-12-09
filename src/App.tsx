@@ -29,6 +29,7 @@ import {
 import { DataContext } from "./components/context";
 import { CreateOrganization } from "./components/CreateOrganization";
 import { OrganizationList } from "./components/OrganizationList";
+import { InvitationInbox } from "./components/InvitationInbox";
 import {
   Dashboard,
   Leads,
@@ -51,70 +52,47 @@ const nav = [
   ["/settings", "Configurações", SettingsIcon],
 ] as const;
 function Login({ onLogin, notice }: { onLogin: (user: User) => void; notice: string }) {
+  const [mode, setMode] = useState<"login" | "register">("login");
+  const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [confirmation, setConfirmation] = useState("");
   const [error, setError] = useState("");
-  const [showAccessInfo, setShowAccessInfo] = useState(false);
-  async function submit(e: FormEvent) {
-    e.preventDefault();
+  const [success, setSuccess] = useState("");
+  const [busy, setBusy] = useState(false);
+  async function submit(event: FormEvent) {
+    event.preventDefault(); setError(""); setSuccess("");
+    if (mode === "register" && password !== confirmation) { setError("As senhas não conferem."); return; }
+    setBusy(true);
     try {
+      if (mode === "register") {
+        await api.register({ name: name.trim(), email: email.trim(), password, passwordConfirmation: confirmation });
+        setMode("login"); setPassword(""); setConfirmation("");
+        setSuccess("Conta criada. Entre com seu e-mail e senha.");
+        return;
+      }
       const user = await api.login(email, password);
       if (isMock) sessionStorage.setItem("rr-auth", "true");
       onLogin(user);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Falha ao entrar");
-    }
+    } catch (err) { setError(err instanceof Error ? err.message : "Não foi possível concluir a solicitação."); }
+    finally { setBusy(false); }
   }
-  return (
-    <div className="login-page">
-      <form className="login-card" onSubmit={submit}>
-        <div className="brand dark">
-          <span className="brand-icon">
-            <Activity size={20} />
-          </span>
-          <span>
-            revenue<span>recovery</span>
-          </span>
-        </div>
-        <h1>Bem-vindo de volta</h1>
-        <p>Acesse sua operação comercial.</p>
-        {isMock && (
-          <div className="demo-note">
-            Modo demonstração: use qualquer e-mail e senha.
-          </div>
-        )}
-        <label>
-          E-mail
-          <input
-            type="email"
-            required
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-          />
-        </label>
-        <label>
-          Senha
-          <input
-            type="password"
-            required
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-          />
-        </label>
-        {(error || notice) && <p className="error" role="alert">{error || notice}</p>}
-        <button className="btn primary">Entrar</button>
-        <button type="button" className="access-link" onClick={() => setShowAccessInfo(!showAccessInfo)} aria-expanded={showAccessInfo}>
-          Criar conta ou aceitar convite
-        </button>
-        {showAccessInfo && <div className="access-info" role="status">
-          <strong>Acesso à sua organização</strong>
-          <p>Após entrar com sua conta, você poderá criar sua primeira organização caso necessário. Convites ainda não estão disponíveis.</p>
-        </div>}
-      </form>
-    </div>
-  );
-}
-function Shell({ logout, user }: { logout: () => void; user: User }) {
+  function toggleMode() { setMode(mode === "login" ? "register" : "login"); setError(""); setSuccess(""); }
+  return <div className="login-page"><form className="login-card" onSubmit={submit}>
+    <div className="brand dark"><span className="brand-icon"><Activity size={20}/></span><span>revenue<span>recovery</span></span></div>
+    <h1>{mode === "login" ? "Bem-vindo de volta" : "Criar conta"}</h1>
+    <p>{mode === "login" ? "Acesse sua operação comercial." : "Cadastre seus dados para acessar a plataforma."}</p>
+    {isMock && <div className="demo-note">Modo demonstração: use qualquer e-mail e senha para entrar. O cadastro exige a API real.</div>}
+    {mode === "register" && <label>Nome completo<input required maxLength={120} autoComplete="name" value={name} onChange={e=>setName(e.target.value)}/></label>}
+    <label>E-mail<input type="email" required autoComplete="email" value={email} onChange={e=>setEmail(e.target.value)}/></label>
+    <label>Senha<input type="password" required minLength={8} autoComplete={mode === "login" ? "current-password" : "new-password"} value={password} onChange={e=>setPassword(e.target.value)}/></label>
+    {mode === "register" && <label>Confirme a senha<input type="password" required minLength={8} autoComplete="new-password" value={confirmation} onChange={e=>setConfirmation(e.target.value)}/></label>}
+    {(error || success || notice) && <p className={error || notice ? "error" : "success-message"} role="alert">{error || success || notice}</p>}
+    <button className="btn primary" disabled={busy}>{busy ? (mode === "login" ? "Entrando..." : "Criando conta...") : (mode === "login" ? "Entrar" : "Criar conta")}</button>
+    <button type="button" className="access-link" onClick={toggleMode}>{mode === "login" ? "Ainda não tem conta? Criar conta" : "Já tem conta? Entrar"}</button>
+    {mode === "register" && <small>Depois do cadastro, entre na plataforma. A criação da organização acontece em seguida.</small>}
+  </form></div>;
+}function Shell({ logout, user }: { logout: () => void; user: User }) {
   const [data, setData] = useState<Store | null>(null);
   const [organization, setOrganization] = useState<CurrentOrganization | null>(null);
   const [organizationError, setOrganizationError] = useState("");
@@ -127,6 +105,8 @@ function Shell({ logout, user }: { logout: () => void; user: User }) {
   const [createdOrganizationName, setCreatedOrganizationName] = useState("");
   const [toast, setToast] = useState("");
   const [menu, setMenu] = useState(false);
+  const [inboxOpen, setInboxOpen] = useState(false);
+  const [invitationCount, setInvitationCount] = useState<number | null>(null);
   const [query, setQuery] = useState("");
   const navigate = useNavigate();
   async function refresh() {
@@ -233,13 +213,14 @@ function Shell({ logout, user }: { logout: () => void; user: User }) {
             </span>
           )}
           <button
-            className="icon-button"
-            aria-label="Notificações"
-            onClick={() =>
-              notify("Notificações estarão disponíveis futuramente.")
-            }
+            className="icon-button invitation-trigger"
+            aria-label={invitationCount === null ? "Abrir convites recebidos" : `Abrir convites recebidos${invitationCount ? `, ${invitationCount} pendente${invitationCount === 1 ? "" : "s"}` : ""}`}
+            aria-expanded={inboxOpen}
+            aria-controls="received-invitations-title"
+            onClick={() => setInboxOpen((open) => !open)}
           >
             <Bell size={19} />
+            {invitationCount !== null && invitationCount > 0 && <span className="invitation-count">{invitationCount > 99 ? "99+" : invitationCount}</span>}
           </button>
           <div className="profile">
             <span className="profile-avatar">{isMock ? "D" : "U"}</span>
@@ -251,6 +232,18 @@ function Shell({ logout, user }: { logout: () => void; user: User }) {
           </div>
         </header>
         <div className="content">
+          <InvitationInbox
+            open={inboxOpen}
+            onClose={() => setInboxOpen(false)}
+            onCountChange={setInvitationCount}
+            onNotify={notify}
+            onAccepted={async () => {
+              await loadOrganization();
+              try { await refresh(); }
+              catch { notify("Convite aceito. Não foi possível atualizar os dados do CRM; tente recarregá-los."); }
+              navigate("/");
+            }}
+          />
           {createdOrganizationName && <div className="organization-created" role="status">Organização <strong>{createdOrganizationName}</strong> criada. Sua conta foi vinculada como proprietária.</div>}
           {error ? (
             <div className="panel error-panel">
@@ -259,6 +252,7 @@ function Shell({ logout, user }: { logout: () => void; user: User }) {
               <div className="organization-error-actions"><button className="btn" onClick={() => void refresh().catch(() => {})}>Tentar novamente</button>
               {errorStatus === 403 && !showCreateOrganization && !createdOrganizationName && <button className="btn primary" onClick={() => setShowCreateOrganization(true)}>Criar primeira organização</button>}</div>
               {errorStatus === 403 && !createdOrganizationName && <p>Se você ainda não possui uma organização, pode criá-la. O acesso também pode estar bloqueado por outras razões.</p>}
+              {errorStatus === 403 && <p>Você também pode abrir os convites recebidos pelo sino no topo da tela.</p>}
               <button className="btn" onClick={() => setShowOrganizations(!showOrganizations)}>{showOrganizations ? "Ocultar organizações" : "Ver organizações vinculadas"}</button>
               {showOrganizations && <OrganizationList />}
               {showCreateOrganization && <CreateOrganization onCancel={() => setShowCreateOrganization(false)} onRetry={() => { setShowCreateOrganization(false); void refresh().catch(() => {}); }} onCreated={async (organization) => { setCreatedOrganizationName(organization.name); setShowCreateOrganization(false); void loadOrganization(); try { await refresh(); navigate("/"); } catch { /* A organizacao foi criada; a mensagem de carregamento permanece visivel. */ } }} />}
@@ -276,7 +270,7 @@ function Shell({ logout, user }: { logout: () => void; user: User }) {
                 <Route path="/proposals" element={<Proposals />} />
                 <Route path="/analytics" element={<Analytics />} />
                 <Route path="/integrations" element={<Integrations />} />
-                <Route path="/settings" element={<Settings organization={organization} organizationLoading={organizationLoading} organizationError={organizationError} retryOrganization={() => void loadOrganization()} />} />
+                <Route path="/settings" element={<Settings organization={organization} currentRole={organization?.role || ""} userId={user.id} organizationLoading={organizationLoading} organizationError={organizationError} retryOrganization={() => void loadOrganization()} />} />
                 <Route path="*" element={<Navigate to="/" replace />} />
               </Routes>
             </DataContext.Provider>
@@ -323,3 +317,4 @@ function App() {
   }} /> : <Login notice={notice} onLogin={(nextUser) => {setNotice(""); setUser(nextUser);}} />}</BrowserRouter>;
 }
 export default App;
+
